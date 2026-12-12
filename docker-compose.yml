@@ -1,0 +1,48 @@
+services:
+  server:
+    build: ./server
+    restart: unless-stopped
+    environment:
+      PORT: 3001
+      CORS_ORIGINS: ${PUBLIC_ORIGIN}
+      TRUST_PROXY: "true"
+      ROOM_TTL_MINUTES: ${ROOM_TTL_MINUTES:-720}
+      STUN_URLS: ${STUN_URLS:-stun:stun.l.google.com:19302}
+      TURN_URLS: ${TURN_URLS:-}
+      TURN_SECRET: ${TURN_SECRET:-}
+      TURN_TTL_SECONDS: ${TURN_TTL_SECONDS:-21600}
+    volumes:
+      - room-data:/data
+    expose: ["3001"]
+
+  web:
+    build:
+      context: ./client
+    restart: unless-stopped
+    expose: ["80"]
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [server, web]
+
+  coturn:
+    image: coturn/coturn:4.6
+    restart: unless-stopped
+    network_mode: host # TURN needs a wide UDP relay port range; host networking is the practical option
+    command: ["-c", "/etc/coturn/turnserver.conf"]
+    volumes:
+      - ./deploy/turnserver.conf:/etc/coturn/turnserver.conf:ro
+      - ./deploy/certs:/certs:ro
+
+volumes:
+  room-data:
+  caddy-data:
+  caddy-config:

@@ -1,0 +1,11 @@
+# Caddy provisions and renews HTTPS certificates automatically. WebSockets are proxied transparently.
+{$DOMAIN} {
+	encode gzip
+	@api path /api/* /socket.io/* /healthz /readyz
+	reverse_proxy @api server:3001
+	reverse_proxy web:80
+	log {
+		output stdout
+		format json
+	}
+}
