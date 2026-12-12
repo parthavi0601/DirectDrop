@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: directdrop-signaling
+    runtime: docker
+    plan: free
+    rootDir: server
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    envVars:
+      - key: TRUST_PROXY
+        value: "true"
+      - key: ROOM_TTL_MINUTES
+        value: "720"
+      - key: STUN_URLS
+        value: stun:stun.l.google.com:19302
+      - key: CORS_ORIGINS
+        sync: false # set in the Render dashboard to your frontend URL, e.g. https://directdrop.vercel.app
