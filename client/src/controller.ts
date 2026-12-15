@@ -128,7 +128,7 @@ export class Controller {
     this.signaling = new Signaling(roomId, token, {
       onStatus: (c) => {
         this.set({ signaling: c ? 'online' : 'offline' });
-        if (c) this.pokeAll();
+        if (c && this.state.peerOnline) this.pokeAll();
       },
       onPeer: (online) => {
         this.set({ peerOnline: online });

@@ -94,6 +94,13 @@ export class PeerLink {
   /** Called when peer presence / signaling availability changes. */
   poke(immediate = true): void {
     if (this.closed || this.healthy) return;
+    if (immediate && !this.busy) {
+      if (this.retryTimer) {
+        clearTimeout(this.retryTimer);
+        this.retryTimer = null;
+      }
+      this.attempt = 0;
+    }
     this.scheduleReconnect(immediate);
   }
 
@@ -255,7 +262,7 @@ export class PeerLink {
     try {
       if (this.role === 'receiver') {
         this.sendSignal({ k: 'reconnect' }); // sender (offerer) drives recovery
-      } else if (n % 3 === 2 || !this.pc || this.pc.iceConnectionState === 'closed' || n === 0) {
+      } else if (n % 3 === 2 || !this.pc || !this.pc.remoteDescription || this.pc.iceConnectionState === 'closed' || n === 0) {
         await this.startFresh();
       } else {
         await this.restartIce();
