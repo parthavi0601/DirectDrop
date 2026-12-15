@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import { Controller } from './controller';
 import { formatBytes, formatDuration } from './lib/metrics';
 import { loadSession } from './lib/sessionStore';
+import { API_BASE } from './lib/signaling';
 import type { TransferSnapshot } from './lib/types';
 
 const controller = new Controller();
@@ -21,6 +22,7 @@ export function App() {
   useEffect(() => {
     if (booted) return;
     booted = true;
+    void fetch(`${API_BASE}/healthz`).catch(() => undefined); // wake a sleeping free-tier backend early
     const m = location.hash.match(/^#\/join\/([A-Za-z0-9]{8})\/([A-Za-z0-9_-]{32})$/);
     if (m) {
       history.replaceState(null, '', location.pathname); // keep the token out of the address bar/history

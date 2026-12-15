@@ -132,7 +132,7 @@ export class PeerLink {
   // ---- connection building ----------------------------------------------
   private async newPc(): Promise<RTCPeerConnection> {
     this.teardown();
-    const pc = new RTCPeerConnection({ iceServers: await this.getIce() });
+    const pc = new RTCPeerConnection({ iceServers: await this.getIce(), iceCandidatePoolSize: 2 });
     this.pc = pc;
     this.pendingIce = [];
     const gen = this.gen;

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig } from './config.js';
 import { RoomStore } from './rooms.js';
 import { RateLimiter } from './security.js';
-import { buildIceServers } from './turn.js';
+import { buildIceServers, getIceServers } from './turn.js';
 
 describe('RoomStore', () => {
   it('authenticates roles, rejects bad tokens, expires and persists', async () => {
@@ -42,6 +42,21 @@ describe('RateLimiter', () => {
     expect(l.allow('a', 0)).toBe(true);
     expect(l.allow('a', 0)).toBe(false);
     expect(l.allow('a', 1500)).toBe(true);
+  });
+});
+
+describe('hosted TURN', () => {
+  it('fetches Cloudflare credentials server-side and merges them with STUN', async () => {
+    const cfg = loadConfig({ CLOUDFLARE_TURN_KEY_ID: 'k', CLOUDFLARE_TURN_API_TOKEN: 't' });
+    let seenAuth = '';
+    const fake = (async (_u: string, init: RequestInit) => {
+      seenAuth = String((init.headers as Record<string, string>).Authorization);
+      return new Response(JSON.stringify({ iceServers: [{ urls: ['turn:x:3478'], username: 'u', credential: 'c' }] }));
+    }) as unknown as typeof fetch;
+    const servers = await getIceServers(cfg, fake);
+    expect(seenAuth).toBe('Bearer t');
+    expect(servers.some((s) => s.username === 'u')).toBe(true);
+    expect(servers[0]?.urls[0]).toMatch(/^stun:/);
   });
 });
 

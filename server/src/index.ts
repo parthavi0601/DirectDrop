@@ -4,7 +4,7 @@ import { loadConfig } from './config.js';
 import { RoomStore } from './rooms.js';
 import { RateLimiter, isRoomId, isToken } from './security.js';
 import { attachSignaling } from './signaling.js';
-import { buildIceServers } from './turn.js';
+import { getIceServers } from './turn.js';
 
 const cfg = loadConfig();
 const log = (o: object) => console.log(JSON.stringify({ ts: new Date().toISOString(), ...o }));
@@ -42,11 +42,11 @@ app.post('/api/rooms', limited(createLimiter), (_req, res) => {
   res.status(201).json(room);
 });
 
-app.post('/api/ice', limited(iceLimiter), (req, res) => {
+app.post('/api/ice', limited(iceLimiter), async (req, res) => {
   const { roomId, token } = (req.body ?? {}) as { roomId?: unknown; token?: unknown };
   if (!isRoomId(roomId) || !isToken(token)) return void res.status(400).json({ error: 'invalid' });
   if (!rooms.authenticate(roomId, token)) return void res.status(401).json({ error: 'unauthorized' });
-  res.json({ iceServers: buildIceServers(cfg) });
+  res.json({ iceServers: await getIceServers(cfg) });
 });
 
 app.get('/healthz', (_req, res) => void res.json({ ok: true }));
@@ -55,7 +55,7 @@ app.get('/readyz', (_req, res) => void res.json({ ok: true, rooms: rooms.size, a
 const http = createServer(app);
 const sig = attachSignaling(http, cfg, rooms, log);
 
-http.listen(cfg.port, () => log({ level: 'info', msg: 'listening', port: cfg.port, turn: cfg.turnUrls.length > 0 }));
+http.listen(cfg.port, () => log({ level: 'info', msg: 'listening', port: cfg.port, turn: cfg.turnUrls.length > 0 || Boolean(cfg.cloudflareKeyId || cfg.meteredApp) }));
 
 const shutdown = async (signal: string) => {
   log({ level: 'info', msg: 'shutdown', signal });

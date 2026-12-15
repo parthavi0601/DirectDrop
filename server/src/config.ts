@@ -16,6 +16,10 @@ export interface Config {
   turnUrls: string[];
   turnSecret: string;
   turnTtlSeconds: number;
+  cloudflareKeyId: string;
+  cloudflareApiToken: string;
+  meteredApp: string; // e.g. "myapp" for myapp.metered.live
+  meteredApiKey: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -29,5 +33,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     turnUrls: list(env.TURN_URLS, ''),
     turnSecret: env.TURN_SECRET ?? '',
     turnTtlSeconds: num(env.TURN_TTL_SECONDS, 6 * 3600),
+    cloudflareKeyId: env.CLOUDFLARE_TURN_KEY_ID ?? '',
+    cloudflareApiToken: env.CLOUDFLARE_TURN_API_TOKEN ?? '',
+    meteredApp: env.METERED_APP ?? '',
+    meteredApiKey: env.METERED_API_KEY ?? '',
   };
 }
