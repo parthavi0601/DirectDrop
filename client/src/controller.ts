@@ -315,7 +315,10 @@ export class Controller {
     try {
       const pump = async (lane: Transport) => {
         while (performance.now() - t0 < 8000 && this.transport === t) {
-          await lane.waitForDrain(1024 * 1024);
+          const left = 8000 - (performance.now() - t0);
+          if (left <= 0) break;
+          await Promise.race([lane.waitForDrain(1024 * 1024), new Promise((r) => setTimeout(r, left))]);
+          if (performance.now() - t0 >= 8000 || this.transport !== t) break;
           lane.send(frame);
           sent += frame.byteLength;
         }

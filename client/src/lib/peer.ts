@@ -37,12 +37,18 @@ export function channelTransport(dc: RTCDataChannel, maxMessageSize: number): Tr
     maxMessageSize,
     waitForDrain(high) {
       if (dc.bufferedAmount <= high || dc.readyState !== 'open') return Promise.resolve();
+      dc.bufferedAmountLowThreshold = Math.min(HIGH_LOW_THRESHOLD, Math.floor(high / 2));
       return new Promise<void>((resolve) => {
+        let timer: ReturnType<typeof setInterval> | null = null;
         const done = () => {
+          if (timer) clearInterval(timer);
           dc.removeEventListener('bufferedamountlow', done);
           dc.removeEventListener('close', done);
           resolve();
         };
+        timer = setInterval(() => {
+          if (dc.bufferedAmount <= high || dc.readyState !== 'open') done();
+        }, 100);
         dc.addEventListener('bufferedamountlow', done);
         dc.addEventListener('close', done);
       });
