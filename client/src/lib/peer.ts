@@ -20,7 +20,7 @@ export interface LinkHandlers {
   onState(s: LinkState): void;
 }
 
-const HIGH_LOW_THRESHOLD = 1024 * 1024;
+const HIGH_LOW_THRESHOLD = 4 * 1024 * 1024;
 const CONNECT_TIMEOUT_MS = 15_000;
 const DISCONNECT_GRACE_MS = 3_000;
 

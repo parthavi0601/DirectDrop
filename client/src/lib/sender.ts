@@ -13,9 +13,9 @@ import {
 } from './protocol';
 import { type TransferSnapshot, type TransferStatus, emptySnapshot } from './types';
 
-const HIGH_WATER = 4 * 1024 * 1024;
+const HIGH_WATER = 16 * 1024 * 1024;
 const MIN_WINDOW = 16;
-const START_WINDOW = 32;
+const START_WINDOW = 64;
 const MAX_WINDOW = 256;
 const PING_INTERVAL_MS = 5000;
 const STALL_MS = 20_000;
@@ -312,13 +312,12 @@ export class SenderSession {
         if (cursor >= bm.size) break;
         i = cursor++;
       }
-      await this.transport?.waitForDrain(HIGH_WATER);
-      if (!this.alive(epoch)) return false;
       const len = chunkLength(meta, i);
       const payload = new Uint8Array(await file.slice(i * meta.chunkSize, i * meta.chunkSize + len).arrayBuffer());
       if (payload.length !== len) throw new Error(`File "${meta.name}" changed on disk while sending`);
       const hash = await sha256(payload);
       ht.set(i, hash);
+      await this.transport?.waitForDrain(HIGH_WATER); // after read+hash so disk/CPU work overlaps with network draining
       if (!this.alive(epoch)) return false;
       this.inflight.add(`${meta.index}:${i}`);
       this.transport?.send(encodeChunk(meta.index, i, hash, payload));

@@ -323,7 +323,7 @@ describe('transfer end-to-end over loopback', () => {
     await until(() => t.snaps().r?.status === 'waiting');
     await t.rs.accept(t.factory);
     await sleep(300);
-    expect(t.link.chunksSent).toBeLessThanOrEqual(32 + 1); // START_WINDOW
+    expect(t.link.chunksSent).toBeLessThanOrEqual(64 + 1); // START_WINDOW
     drop = false;
   });
 
