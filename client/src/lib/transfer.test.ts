@@ -24,11 +24,13 @@ class MemSink implements FileSink {
   buf: Uint8Array;
   closed = false;
   writes: number[] = [];
+  bytesWritten = 0;
   constructor(readonly name: string, size: number) {
     this.buf = new Uint8Array(size);
   }
   async write(pos: number, data: Uint8Array) {
     this.writes.push(pos);
+    this.bytesWritten += data.length;
     this.buf.set(data, pos);
   }
   async close() {
@@ -61,9 +63,7 @@ class Link {
     },
     bufferedAmount: 0,
     maxMessageSize: 262144,
-    waitForDrain: async () => {
-      await sleep(0);
-    },
+    waitForDrain: async () => {},
   };
   receiverSide: Transport = {
     send: (d) => {
@@ -220,7 +220,7 @@ describe('transfer end-to-end over loopback', () => {
     await until(() => t.snaps().r?.status === 'waiting');
     await t.rs.accept(t.factory);
     await until(() => t.snaps().r.status === 'complete');
-    expect(t.factory.sinks[0]!.writes.length).toBe(8);
+    expect(t.factory.sinks[0]!.bytesWritten).toBe(CHUNK * 8);
   });
 
   it('detects corrupt chunks, NACKs and retries them', async () => {
@@ -278,6 +278,7 @@ describe('transfer end-to-end over loopback', () => {
     await until(() => t.snaps().s.status === 'complete' && t.snaps().r.status === 'complete');
     const w = t.factory.sinks[0]!.writes;
     expect(new Set(w).size).toBe(w.length); // each chunk written exactly once across both connections
+    expect(t.factory.sinks[0]!.bytesWritten).toBe(CHUNK * 400);
     expect(toHex(t.factory.sinks[0]!.buf)).toBe(toHex(new Uint8Array(await files[0]!.arrayBuffer())));
   });
 
@@ -305,6 +306,7 @@ describe('transfer end-to-end over loopback', () => {
     await until(() => sSnap.status === 'complete');
     const w = t.factory.sinks[0]!.writes;
     expect(new Set(w).size).toBe(w.length);
+    expect(t.factory.sinks[0]!.bytesWritten).toBe(CHUNK * 300);
     expect(toHex(t.factory.sinks[0]!.buf)).toBe(toHex(new Uint8Array(await f.arrayBuffer())));
   });
 
@@ -323,7 +325,7 @@ describe('transfer end-to-end over loopback', () => {
     await until(() => t.snaps().r?.status === 'waiting');
     await t.rs.accept(t.factory);
     await sleep(300);
-    expect(t.link.chunksSent).toBeLessThanOrEqual(64 + 1); // START_WINDOW
+    expect(t.link.chunksSent).toBeLessThanOrEqual(128 + 1); // START_WINDOW
     drop = false;
   });
 

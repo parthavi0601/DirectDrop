@@ -14,8 +14,10 @@ import {
 } from './protocol';
 import { type TransferSnapshot, type TransferStatus, emptySnapshot } from './types';
 
-const ACK_BATCH = 16;
+const ACK_BATCH = 32;
 const ACK_DELAY_MS = 100;
+const WRITE_BATCH_BYTES = 2 * 1024 * 1024;
+const WRITE_FLUSH_MS = 150;
 const STALL_MS = 20_000;
 
 export interface OfferInfo {
@@ -49,6 +51,8 @@ export class ReceiverSession {
   private queue: Promise<void> = Promise.resolve();
   private acks = new Map<number, number[]>();
   private ackTimer: ReturnType<typeof setTimeout> | null = null;
+  private writeBuf: { f: number; startChunk: number; nextChunk: number; parts: Uint8Array[]; hashes: Uint8Array[]; bytes: number } | null = null;
+  private writeTimer: ReturnType<typeof setTimeout> | null = null;
   private lastRx = 0;
   private watchdog: ReturnType<typeof setInterval> | null = null;
   private meter = new SpeedMeter();
@@ -198,8 +202,9 @@ export class ReceiverSession {
     }
   }
 
-  private onOffer(c: Extract<Control, { t: 'offer' }>): void {
+  private async onOffer(c: Extract<Control, { t: 'offer' }>): Promise<void> {
     if (this.active && this.active.transferId === c.transferId) {
+      await this.flushWrites();
       this.sendAccept(); // resume: tell sender what we already have
       this.publish(this.localPaused ? 'paused' : 'transferring', '');
       return;
@@ -226,22 +231,75 @@ export class ReceiverSession {
     if (!meta || !bm || !ht || !sink || a.verified.has(d.f)) return;
     if (d.i >= meta.chunkCount || d.payload.length !== chunkLength(meta, d.i)) return; // malformed
     if (bm.has(d.i)) return this.queueAck(d.f, d.i); // duplicate: re-ack, don't rewrite
+    const wb = this.writeBuf;
+    if (wb && wb.f === d.f && d.i >= wb.startChunk && d.i < wb.nextChunk) return; // already buffered
     const actual = await sha256(d.payload);
     if (!equalBytes(actual, d.hash)) {
       this.retries++;
       this.send({ t: 'nack', f: d.f, i: d.i });
       return;
     }
-    await sink.write(d.i * meta.chunkSize, d.payload); // throws on disk error → fail()
-    bm.set(d.i);
-    ht.set(d.i, actual);
-    this.current = d.f;
+    if (this.writeBuf && (this.writeBuf.f !== d.f || this.writeBuf.nextChunk !== d.i)) {
+      await this.flushWrites();
+    }
+    const cur = this.writeBuf ?? (this.writeBuf = { f: d.f, startChunk: d.i, nextChunk: d.i, parts: [], hashes: [], bytes: 0 });
+    cur.parts.push(d.payload.slice());
+    cur.hashes.push(actual);
+    cur.nextChunk++;
+    cur.bytes += d.payload.length;
+    if (cur.bytes >= WRITE_BATCH_BYTES) {
+      await this.flushWrites();
+    } else if (!this.writeTimer) {
+      const gen = this.generation;
+      this.writeTimer = setTimeout(() => {
+        this.writeTimer = null;
+        this.queue = this.queue.then(() => (gen === this.generation ? this.flushWrites() : undefined)).catch((e) => this.fail(e));
+      }, WRITE_FLUSH_MS);
+    }
+  }
+
+  private async flushWrites(): Promise<void> {
+    if (this.writeTimer) {
+      clearTimeout(this.writeTimer);
+      this.writeTimer = null;
+    }
+    const wb = this.writeBuf;
+    const a = this.active;
+    if (!wb || !a) {
+      this.writeBuf = null;
+      return;
+    }
+    this.writeBuf = null;
+    const meta = a.metas[wb.f];
+    const bm = a.bitmaps[wb.f];
+    const ht = a.hashes[wb.f];
+    const sink = a.sinks[wb.f];
+    if (!meta || !bm || !ht || !sink || a.verified.has(wb.f)) return;
+    let merged: Uint8Array;
+    if (wb.parts.length === 1) {
+      merged = wb.parts[0]!;
+    } else {
+      merged = new Uint8Array(wb.bytes);
+      let off = 0;
+      for (const p of wb.parts) {
+        merged.set(p, off);
+        off += p.length;
+      }
+    }
+    await sink.write(wb.startChunk * meta.chunkSize, merged); // throws on disk error → fail()
+    for (let k = 0; k < wb.parts.length; k++) {
+      const idx = wb.startChunk + k;
+      bm.set(idx);
+      ht.set(idx, wb.hashes[k]!);
+      this.queueAck(wb.f, idx);
+    }
+    this.current = wb.f;
     this.meter.record(this.bytesDone());
-    this.queueAck(d.f, d.i);
     this.publish('transferring', '');
   }
 
   private async onFileDone(f: number, root: string): Promise<void> {
+    await this.flushWrites();
     const a = this.active;
     const bm = a?.bitmaps[f];
     const ht = a?.hashes[f];
@@ -279,6 +337,11 @@ export class ReceiverSession {
   }
 
   private async abortSinks(): Promise<void> {
+    if (this.writeTimer) {
+      clearTimeout(this.writeTimer);
+      this.writeTimer = null;
+    }
+    this.writeBuf = null;
     const a = this.active;
     this.active = null;
     if (!a) return;

@@ -14,9 +14,9 @@ import {
 import { type TransferSnapshot, type TransferStatus, emptySnapshot } from './types';
 
 const HIGH_WATER = 8 * 1024 * 1024; // per lane
-const MIN_WINDOW = 16;
-const START_WINDOW = 64;
-const MAX_WINDOW = 256;
+const MIN_WINDOW = 32;
+const START_WINDOW = 128;
+const MAX_WINDOW = 512;
 const PING_INTERVAL_MS = 5000;
 const STALL_MS = 20_000;
 const MAX_FILE_ATTEMPTS = 3;

@@ -1,6 +1,6 @@
 import { HASH_LEN } from './integrity';
 
-export const DEFAULT_CHUNK_SIZE = 250 * 1024; // frame = 41 B + payload < 262144 (Chrome SCTP max message)
+export const DEFAULT_CHUNK_SIZE = 64 * 1024; // 64 KiB avoids Chrome SCTP max-message stalls; frame = 41 B + payload
 export const MIN_CHUNK_SIZE = 16 * 1024;
 export const MAX_CHUNK_SIZE = 250 * 1024;
 export const FRAME_HEADER = 1 + 4 + 4 + HASH_LEN;
