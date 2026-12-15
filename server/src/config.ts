@@ -20,6 +20,8 @@ export interface Config {
   cloudflareApiToken: string;
   meteredApp: string; // e.g. "myapp" for myapp.metered.live
   meteredApiKey: string;
+  turnStaticUser: string;
+  turnStaticCredential: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -37,5 +39,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     cloudflareApiToken: env.CLOUDFLARE_TURN_API_TOKEN ?? '',
     meteredApp: env.METERED_APP ?? '',
     meteredApiKey: env.METERED_API_KEY ?? '',
+    turnStaticUser: env.TURN_USERNAME ?? '',
+    turnStaticCredential: env.TURN_CREDENTIAL ?? '',
   };
 }

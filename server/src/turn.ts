@@ -60,7 +60,10 @@ export async function getIceServers(cfg: Config, f: Fetcher = fetch): Promise<Ic
 export function buildIceServers(cfg: Config, now = Date.now()): IceServer[] {
   const servers: IceServer[] = [];
   if (cfg.stunUrls.length) servers.push({ urls: cfg.stunUrls });
-  if (cfg.turnUrls.length && cfg.turnSecret) {
+  if (cfg.turnUrls.length && cfg.turnStaticUser && cfg.turnStaticCredential) {
+    // Fixed credentials from a hosted provider (e.g. ExpressTURN); only ever served to authenticated room members.
+    servers.push({ urls: cfg.turnUrls, username: cfg.turnStaticUser, credential: cfg.turnStaticCredential });
+  } else if (cfg.turnUrls.length && cfg.turnSecret) {
     const expiry = Math.floor(now / 1000) + cfg.turnTtlSeconds;
     const username = `${expiry}:${randomBytes(6).toString('hex')}`;
     const credential = createHmac('sha1', cfg.turnSecret).update(username).digest('base64');
