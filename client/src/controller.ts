@@ -27,6 +27,7 @@ export interface AppState {
   fsSupported: boolean;
   notice: string;
   error: string;
+  speedTest: string;
 }
 
 const initial = (): AppState => ({
@@ -44,6 +45,7 @@ const initial = (): AppState => ({
   fsSupported: supportsDirectoryWriting(),
   notice: '',
   error: '',
+  speedTest: '',
 });
 
 export function parseJoinInput(input: string): { roomId: string; token: string } | null {
@@ -247,5 +249,29 @@ export class Controller {
 
   dismissError(): void {
     this.set({ error: '' });
+  }
+
+  /** Raw link test: pushes dummy frames (ignored by the peer) for ~8 s with backpressure. Touches no disk and no file. */
+  async runSpeedTest(): Promise<void> {
+    const t = this.transport;
+    if (!t) return this.set({ speedTest: 'Not connected yet.' });
+    if (['transferring', 'waiting'].includes(this.state.snapshot.status)) return this.set({ speedTest: 'Not while a transfer is running.' });
+    const frame = new ArrayBuffer(64 * 1024); // first byte 0 = not a chunk frame, receiver drops it
+    const t0 = performance.now();
+    let sent = 0;
+    this.set({ speedTest: 'Testing for 8 seconds…' });
+    try {
+      while (performance.now() - t0 < 8000 && this.transport === t) {
+        await t.waitForDrain(1024 * 1024);
+        t.send(frame);
+        sent += frame.byteLength;
+      }
+      const secs = (performance.now() - t0) / 1000;
+      const delivered = Math.max(0, sent - t.bufferedAmount);
+      const rate = delivered / secs;
+      this.set({ speedTest: `Raw link speed: ${(rate / 1024 / 1024).toFixed(2)} MB/s (${(rate * 8 / 1e6).toFixed(1)} Mbit/s), ${this.state.link.route}` });
+    } catch {
+      this.set({ speedTest: 'Test interrupted.' });
+    }
   }
 }

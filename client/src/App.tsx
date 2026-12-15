@@ -121,6 +121,12 @@ function StatusLine() {
       <li>Signaling server: {s.signaling === 'online' ? 'online' : 'offline – reconnecting (active transfers are not affected)'}</li>
       <li>Peer: {s.peerOnline ? 'in room' : 'not in room'}</li>
       <li>Connection: {conn}</li>
+      {s.link.connection === 'connected' && (
+        <li>
+          <button className="underline" onClick={() => void controller.runSpeedTest()}>Test connection speed</button>
+          {s.speedTest && <span className="ml-2">{s.speedTest}</span>}
+        </li>
+      )}
     </ul>
   );
 }
