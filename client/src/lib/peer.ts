@@ -21,6 +21,8 @@ export interface LinkHandlers {
 }
 
 const HIGH_LOW_THRESHOLD = 4 * 1024 * 1024;
+/** Open the site with ?relay=1 (on both sides) to force TURN relaying, e.g. to compare against a poor direct path. */
+const FORCE_RELAY = typeof location !== 'undefined' && new URLSearchParams(location.search).get('relay') === '1';
 const CONNECT_TIMEOUT_MS = 15_000;
 const DISCONNECT_GRACE_MS = 3_000;
 
@@ -132,7 +134,7 @@ export class PeerLink {
   // ---- connection building ----------------------------------------------
   private async newPc(): Promise<RTCPeerConnection> {
     this.teardown();
-    const pc = new RTCPeerConnection({ iceServers: await this.getIce(), iceCandidatePoolSize: 2 });
+    const pc = new RTCPeerConnection({ iceServers: await this.getIce(), iceCandidatePoolSize: 2, iceTransportPolicy: FORCE_RELAY ? 'relay' : 'all' });
     this.pc = pc;
     this.pendingIce = [];
     const gen = this.gen;
