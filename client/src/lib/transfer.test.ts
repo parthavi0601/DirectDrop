@@ -349,6 +349,31 @@ describe('transfer end-to-end over loopback', () => {
     await until(() => t.snaps().s.status === 'cancelled');
   });
 
+  it('spreads chunks over parallel lanes and survives a lane dying mid-transfer', async () => {
+    const files = [randomFile('lanes.bin', CHUNK * 300, 11)];
+    const t = await setup(files);
+    const lane2 = new Link(
+      (d) => t.rs.onMessage(d),
+      (d) => t.ss.onMessage(d),
+    );
+    const lane3 = new Link(
+      (d) => t.rs.onMessage(d),
+      (d) => t.ss.onMessage(d),
+    );
+    t.connect();
+    t.ss.addLane(lane2.senderSide);
+    t.ss.addLane(lane3.senderSide);
+    t.ss.start();
+    await until(() => t.snaps().r?.status === 'waiting');
+    await t.rs.accept(t.factory);
+    await until(() => lane2.chunksSent > 5 && t.link.chunksSent > 5);
+    expect(lane3.chunksSent).toBeGreaterThan(0);
+    lane2.open = false; // lane dies: in-flight chunks on it never arrive
+    t.ss.removeLane(lane2.senderSide);
+    await until(() => t.snaps().s.status === 'complete' && t.snaps().r.status === 'complete');
+    expect(toHex(t.factory.sinks[0]!.buf)).toBe(toHex(new Uint8Array(await files[0]!.arrayBuffer())));
+  });
+
   it('receiver can reject an offer', async () => {
     const t = await setup([randomFile('a.bin', 100, 1)]);
     t.connect();

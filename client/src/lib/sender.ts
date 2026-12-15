@@ -13,7 +13,7 @@ import {
 } from './protocol';
 import { type TransferSnapshot, type TransferStatus, emptySnapshot } from './types';
 
-const HIGH_WATER = 16 * 1024 * 1024;
+const HIGH_WATER = 8 * 1024 * 1024; // per lane
 const MIN_WINDOW = 16;
 const START_WINDOW = 64;
 const MAX_WINDOW = 256;
@@ -40,7 +40,9 @@ export class SenderSession {
   private confirmed: ChunkBitmap[] = [];
   private hashes: HashTable[] = [];
   private verified = new Set<number>();
-  private inflight = new Set<string>();
+  private inflight = new Map<string, Transport>(); // chunk key -> lane carrying it
+  private lanes: Transport[] = []; // extra parallel connections (primary is this.transport)
+  private laneIdx = 0;
   private resend: [number, number][] = [];
   private fileResult: { f: number; resolve: (r: { ok: boolean; reason?: string } | null) => void } | null = null;
   private wake = new Signal();
@@ -117,6 +119,36 @@ export class SenderSession {
     if (this.started && !this.terminal && this.snap.status !== 'waiting') {
       this.publish('interrupted', 'Connection lost. Progress is kept; reconnecting…');
     }
+  }
+
+  /** Add / remove an extra parallel connection. Chunks on a lost lane are re-queued. */
+  addLane(t: Transport): void {
+    if (!this.lanes.includes(t)) this.lanes.push(t);
+    this.wake.notify();
+  }
+
+  removeLane(t: Transport): void {
+    this.lanes = this.lanes.filter((l) => l !== t);
+    for (const [key, lane] of this.inflight) {
+      if (lane !== t) continue;
+      this.inflight.delete(key);
+      const [f, i] = key.split(':').map(Number) as [number, number];
+      this.resend.push([f, i]);
+      this.snap.retries++;
+    }
+    this.wake.notify();
+  }
+
+  private pickLane(): Transport | null {
+    const all = this.transport ? [this.transport, ...this.lanes] : this.lanes;
+    if (all.length === 0) return null;
+    const start = this.laneIdx++ % all.length;
+    let best = all[start]!;
+    for (let k = 1; k < all.length; k++) {
+      const l = all[(start + k) % all.length]!;
+      if (l.bufferedAmount < best.bufferedAmount) best = l;
+    }
+    return best;
   }
 
   pause(): void {
@@ -317,10 +349,20 @@ export class SenderSession {
       if (payload.length !== len) throw new Error(`File "${meta.name}" changed on disk while sending`);
       const hash = await sha256(payload);
       ht.set(i, hash);
-      await this.transport?.waitForDrain(HIGH_WATER); // after read+hash so disk/CPU work overlaps with network draining
+      const lane0 = this.pickLane();
+      await lane0?.waitForDrain(HIGH_WATER); // after read+hash so disk/CPU work overlaps with network draining
       if (!this.alive(epoch)) return false;
-      this.inflight.add(`${meta.index}:${i}`);
-      this.transport?.send(encodeChunk(meta.index, i, hash, payload));
+      const out = lane0 && (lane0 === this.transport || this.lanes.includes(lane0)) ? lane0 : this.pickLane();
+      if (!out) return false;
+      this.inflight.set(`${meta.index}:${i}`, out);
+      try {
+        out.send(encodeChunk(meta.index, i, hash, payload));
+      } catch {
+        this.inflight.delete(`${meta.index}:${i}`);
+        this.resend.push([meta.index, i]);
+        if (out === this.transport) return false; // primary is gone; epoch will change
+        this.lanes = this.lanes.filter((l) => l !== out);
+      }
     }
     // wait for all outstanding chunks to be acked (or nacked/resent)
     while (!bm.complete) {

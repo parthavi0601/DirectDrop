@@ -120,7 +120,7 @@ function StatusLine() {
     <ul className="space-y-1 border border-neutral-300 p-3 text-sm">
       <li>Signaling server: {s.signaling === 'online' ? 'online' : 'offline – reconnecting (active transfers are not affected)'}</li>
       <li>Peer: {s.peerOnline ? 'in room' : 'not in room'}</li>
-      <li>Connection: {conn}</li>
+      <li>Connection: {conn}{s.link.connection === 'connected' && s.lanes > 0 ? ` · ${s.lanes} parallel connection(s)` : ''}</li>
       {s.link.connection === 'connected' && (
         <li>
           <button className="underline" onClick={() => void controller.runSpeedTest()}>Test connection speed</button>
